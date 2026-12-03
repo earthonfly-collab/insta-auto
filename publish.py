@@ -7,6 +7,12 @@ TOKEN = os.environ["IG_ACCESS_TOKEN"]
 BASE = os.environ["IMG_BASE"].rstrip("/")
 folder = sys.argv[1].strip("/")
 
+# threads.txt가 있는 폴더는 스레드로 올립니다
+if os.path.exists(f"{folder}/threads.txt"):
+    import runpy
+    runpy.run_path(os.path.join(os.path.dirname(os.path.abspath(__file__)), "publish_threads.py"), run_name="__main__")
+    sys.exit(0)
+
 
 def call(path, **data):
     data["access_token"] = TOKEN
