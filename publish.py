@@ -48,6 +48,35 @@ if os.path.exists(f"{folder}/story.txt"):
     print("스토리 게시 완료!", len(done_ids), "장")
     sys.exit(0)
 
+# reel.mp4가 있는 폴더는 릴스로 올립니다 (영상은 Meta 서버로 직접 전송)
+if os.path.exists(f"{folder}/reel.mp4"):
+    cap_file = f"{folder}/caption.txt"
+    caption = open(cap_file, encoding="utf-8").read() if os.path.exists(cap_file) else ""
+    data = {"media_type": "REELS", "upload_type": "resumable", "caption": caption, "share_to_feed": "true"}
+    if os.path.exists(f"{folder}/cover.jpg"):
+        data["cover_url"] = BASE + "/" + urllib.parse.quote(f"{folder}/cover.jpg")
+    box = call(f"{USER}/media", **data)
+    video = f"{folder}/reel.mp4"
+    with open(video, "rb") as fh:
+        up = requests.post(f"https://rupload.facebook.com/ig-api-upload/v26.0/{box}",
+                           headers={"Authorization": f"OAuth {TOKEN}", "offset": "0",
+                                    "file_size": str(os.path.getsize(video))},
+                           data=fh, timeout=600).json()
+    if not up.get("success"):
+        sys.exit(f"오류: 영상 전송 실패 — {up}")
+    state = {}
+    for _ in range(100):  # 영상 처리는 사진보다 오래 걸려요 (최대 약 10분)
+        time.sleep(6)
+        state = requests.get(f"{API}/{box}", params={"fields": "status_code,status", "access_token": TOKEN}, timeout=30).json()
+        if state.get("status_code") in ("FINISHED", "ERROR"):
+            break
+    if state.get("status_code") != "FINISHED":
+        sys.exit(f"오류: 릴스 영상 처리 실패 — {state.get('status') or state}")
+    post_id = call(f"{USER}/media_publish", creation_id=box)
+    open(f"{folder}/posted.txt", "w").write(post_id)
+    print("릴스 게시 완료! 게시물 번호:", post_id)
+    sys.exit(0)
+
 photos = sorted(p for p in glob.glob(f"{folder}/*") if p.lower().endswith((".jpg", ".jpeg")))[:10]
 if not photos:
     sys.exit(f"{folder} 폴더에 JPG 사진이 없어요")
