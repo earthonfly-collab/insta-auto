@@ -26,6 +26,28 @@ def call(path, **data):
 if os.path.exists(f"{folder}/posted.txt"):
     sys.exit(f"{folder}는 이미 올린 폴더예요. 다시 올리려면 posted.txt를 지우세요")
 
+# story.txt가 있는 폴더는 사진 한 장씩 스토리로 올립니다 (캡션 없음)
+if os.path.exists(f"{folder}/story.txt"):
+    shots = sorted(p for p in glob.glob(f"{folder}/*") if p.lower().endswith((".jpg", ".jpeg")))[:10]
+    if not shots:
+        sys.exit(f"오류: {folder} 폴더에 JPG 사진이 없어요")
+    done_ids = []
+    for p in shots:
+        url = BASE + "/" + urllib.parse.quote(p.replace("\\", "/"))
+        box = call(f"{USER}/media", image_url=url, media_type="STORIES")
+        for _ in range(20):
+            state = requests.get(f"{API}/{box}", params={"fields": "status_code", "access_token": TOKEN}, timeout=30).json()
+            if state.get("status_code") in ("FINISHED", "ERROR"):
+                break
+            time.sleep(3)
+        if state.get("status_code") == "ERROR":
+            sys.exit(f"오류: 스토리 사진 처리 실패 ({os.path.basename(p)})")
+        done_ids.append(call(f"{USER}/media_publish", creation_id=box))
+        print("스토리 게시:", os.path.basename(p), done_ids[-1])
+    open(f"{folder}/posted.txt", "w").write(",".join(done_ids))
+    print("스토리 게시 완료!", len(done_ids), "장")
+    sys.exit(0)
+
 photos = sorted(p for p in glob.glob(f"{folder}/*") if p.lower().endswith((".jpg", ".jpeg")))[:10]
 if not photos:
     sys.exit(f"{folder} 폴더에 JPG 사진이 없어요")
