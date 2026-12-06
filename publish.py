@@ -42,7 +42,16 @@ if os.path.exists(f"{folder}/story.txt"):
             time.sleep(3)
         if state.get("status_code") == "ERROR":
             sys.exit(f"오류: 스토리 사진 처리 실패 ({os.path.basename(p)})")
-        done_ids.append(call(f"{USER}/media_publish", creation_id=box))
+        time.sleep(5)
+        for attempt in range(6):  # #9007(아직 준비 안 됨)이면 잠시 후 다시 시도
+            r = requests.post(f"{API}/{USER}/media_publish", data={"creation_id": box, "access_token": TOKEN}, timeout=60).json()
+            if "id" in r:
+                break
+            e = r.get("error", {})
+            if e.get("code") != 9007 or attempt == 5:
+                sys.exit(f"오류(#{e.get('code')}): {e.get('message')}")
+            time.sleep(10)
+        done_ids.append(r["id"])
         print("스토리 게시:", os.path.basename(p), done_ids[-1])
     open(f"{folder}/posted.txt", "w").write(",".join(done_ids))
     print("스토리 게시 완료!", len(done_ids), "장")
