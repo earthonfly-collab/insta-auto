@@ -86,6 +86,50 @@ if os.path.exists(f"{folder}/reel.mp4"):
     print("릴스 게시 완료! 게시물 번호:", post_id)
     sys.exit(0)
 
+# 영상(mp4)이 들어 있는 폴더는 영상·사진을 섞은 여러 장 게시물로 올립니다 (01.mp4, 02.jpg … 이름 순서, 2~10장)
+clips = sorted(p for p in glob.glob(f"{folder}/*") if p.lower().endswith((".mp4", ".jpg", ".jpeg")))
+if any(p.lower().endswith(".mp4") for p in clips):
+    if not 2 <= len(clips) <= 10:
+        sys.exit(f"오류: 영상 카드는 2~10장이어야 해요 (지금 {len(clips)}장)")
+    cap_file = f"{folder}/caption.txt"
+    caption = open(cap_file, encoding="utf-8").read() if os.path.exists(cap_file) else ""
+
+    def wait_ready(box, name, tries=100):
+        state = {}
+        for _ in range(tries):
+            state = requests.get(f"{API}/{box}", params={"fields": "status_code,status", "access_token": TOKEN}, timeout=30).json()
+            if state.get("status_code") == "FINISHED":
+                return
+            if state.get("status_code") in ("ERROR", "EXPIRED"):
+                break
+            time.sleep(6)
+        sys.exit(f"오류: {name} 처리 실패 — {state.get('status') or state}")
+
+    kids = []
+    for p in clips:
+        if p.lower().endswith(".mp4"):  # 영상은 릴스처럼 Meta 서버로 직접 전송
+            box = call(f"{USER}/media", media_type="VIDEO", upload_type="resumable", is_carousel_item="true")
+            with open(p, "rb") as fh:
+                up = requests.post(f"https://rupload.facebook.com/ig-api-upload/v26.0/{box}",
+                                   headers={"Authorization": f"OAuth {TOKEN}", "offset": "0",
+                                            "file_size": str(os.path.getsize(p))},
+                                   data=fh, timeout=600).json()
+            if not up.get("success"):
+                sys.exit(f"오류: {os.path.basename(p)} 전송 실패 — {up}")
+        else:
+            box = call(f"{USER}/media", image_url=BASE + "/" + urllib.parse.quote(p.replace("\\", "/")), is_carousel_item="true")
+        print("전송:", os.path.basename(p), flush=True)
+        kids.append(box)
+    for p, k in zip(clips, kids):
+        wait_ready(k, os.path.basename(p))
+    print("카드 처리 완료", flush=True)
+    box = call(f"{USER}/media", media_type="CAROUSEL", children=",".join(kids), caption=caption)
+    wait_ready(box, "묶음 게시물")
+    post_id = call(f"{USER}/media_publish", creation_id=box)
+    open(f"{folder}/posted.txt", "w").write(post_id)
+    print("영상 카드 게시 완료! 게시물 번호:", post_id)
+    sys.exit(0)
+
 photos = sorted(p for p in glob.glob(f"{folder}/*") if p.lower().endswith((".jpg", ".jpeg")))[:10]
 if not photos:
     sys.exit(f"{folder} 폴더에 JPG 사진이 없어요")
