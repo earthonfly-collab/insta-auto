@@ -26,13 +26,39 @@ def call(path, **data):
 if os.path.exists(f"{folder}/posted.txt"):
     sys.exit(f"{folder}는 이미 올린 폴더예요. 다시 올리려면 posted.txt를 지우세요")
 
-# story.txt가 있는 폴더는 사진 한 장씩 스토리로 올립니다 (캡션 없음)
+# 영상을 Meta 서버로 직접 보내고 처리가 끝날 때까지 기다립니다 (스토리 영상용)
+def send_video(video, **data):
+    box = call(f"{USER}/media", upload_type="resumable", **data)
+    with open(video, "rb") as fh:
+        up = requests.post(f"https://rupload.facebook.com/ig-api-upload/v26.0/{box}",
+                           headers={"Authorization": f"OAuth {TOKEN}", "offset": "0",
+                                    "file_size": str(os.path.getsize(video))},
+                           data=fh, timeout=600).json()
+    if not up.get("success"):
+        sys.exit(f"오류: 영상 전송 실패 — {up}")
+    state = {}
+    for _ in range(100):
+        time.sleep(6)
+        state = requests.get(f"{API}/{box}", params={"fields": "status_code,status", "access_token": TOKEN}, timeout=30).json()
+        if state.get("status_code") in ("FINISHED", "ERROR"):
+            break
+    if state.get("status_code") != "FINISHED":
+        sys.exit(f"오류: 영상 처리 실패 — {state.get('status') or state}")
+    return box
+
+
+# story.txt가 있는 폴더는 사진이나 영상(mp4)을 한 개씩 스토리로 올립니다 (캡션 없음)
 if os.path.exists(f"{folder}/story.txt"):
-    shots = sorted(p for p in glob.glob(f"{folder}/*") if p.lower().endswith((".jpg", ".jpeg")))[:10]
+    shots = sorted(p for p in glob.glob(f"{folder}/*") if p.lower().endswith((".jpg", ".jpeg", ".mp4")))[:10]
     if not shots:
-        sys.exit(f"오류: {folder} 폴더에 JPG 사진이 없어요")
+        sys.exit(f"오류: {folder} 폴더에 JPG 사진이나 MP4 영상이 없어요")
     done_ids = []
     for p in shots:
+        if p.lower().endswith(".mp4"):
+            box = send_video(p, media_type="STORIES")
+            done_ids.append(call(f"{USER}/media_publish", creation_id=box))
+            print("스토리 영상 게시:", os.path.basename(p), done_ids[-1])
+            continue
         url = BASE + "/" + urllib.parse.quote(p.replace("\\", "/"))
         box = call(f"{USER}/media", image_url=url, media_type="STORIES")
         for _ in range(20):
@@ -54,7 +80,7 @@ if os.path.exists(f"{folder}/story.txt"):
         done_ids.append(r["id"])
         print("스토리 게시:", os.path.basename(p), done_ids[-1])
     open(f"{folder}/posted.txt", "w").write(",".join(done_ids))
-    print("스토리 게시 완료!", len(done_ids), "장")
+    print("스토리 게시 완료!", len(done_ids), "개")
     sys.exit(0)
 
 # reel.mp4가 있는 폴더는 릴스로 올립니다 (영상은 Meta 서버로 직접 전송)
